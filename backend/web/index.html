@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TimeWise — Personal Time Tracker</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #e2e8f0; padding: 24px; }
+    .container { max-width: 820px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+    h1 { margin: 0; font-size: 28px; color: #38bdf8; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 20px; margin-bottom: 18px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+    label { display: block; font-size: 13px; color: #94a3b8; margin-bottom: 6px; }
+    input, select { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; margin-bottom: 12px; }
+    button { background: #0284c7; color: white; border: none; padding: 10px 16px; border-radius: 8px; cursor: pointer; font-weight: 600; }
+    button:hover { background: #0369a1; }
+    button.secondary { background: #334155; }
+    button.danger { background: #dc2626; padding: 6px 10px; font-size: 13px; }
+    .stats { display: flex; gap: 16px; margin-bottom: 16px; }
+    .stat { flex: 1; background: #0f172a; padding: 14px; border-radius: 10px; border: 1px solid #334155; }
+    .stat .val { font-size: 24px; font-weight: 700; color: #38bdf8; }
+    .activity { display: flex; justify-content: space-between; align-items: center; padding: 12px; border-bottom: 1px solid #334155; }
+    .activity:last-child { border-bottom: none; }
+    .meta { font-size: 13px; color: #94a3b8; }
+    .msg { padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 14px; display: none; }
+    .msg.ok { display: block; background: #064e3b; color: #a7f3d0; }
+    .msg.err { display: block; background: #7f1d1d; color: #fecaca; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>TimeWise</h1>
+        <div class="meta">FastAPI + SQLite + JWT Activity Tracker</div>
+      </div>
+      <div id="userBar" class="hidden">
+        <span id="userEmail" class="meta" style="margin-right: 10px;"></span>
+        <button class="secondary" onclick="logout()">Logout</button>
+      </div>
+    </header>
+
+    <div id="msg" class="msg"></div>
+
+    <!-- Auth Section -->
+    <div id="authSection" class="grid">
+      <div class="card">
+        <h3>Register</h3>
+        <label>Full Name</label>
+        <input id="regName" placeholder="Karthik" />
+        <label>Email</label>
+        <input id="regEmail" type="email" placeholder="karthik@example.com" />
+        <label>Password</label>
+        <input id="regPassword" type="password" placeholder="Password123" />
+        <label>Occupation (optional)</label>
+        <input id="regOcc" placeholder="Student / Developer" />
+        <button onclick="register()">Create Account</button>
+      </div>
+
+      <div class="card">
+        <h3>Login</h3>
+        <label>Email</label>
+        <input id="loginEmail" type="email" placeholder="karthik@example.com" />
+        <label>Password</label>
+        <input id="loginPassword" type="password" placeholder="Password123" />
+        <button onclick="login()">Login</button>
+      </div>
+    </div>
+
+    <!-- App Section -->
+    <div id="appSection" class="hidden">
+      <div class="stats">
+        <div class="stat">
+          <div class="meta">Total Activities</div>
+          <div id="statCount" class="val">0</div>
+        </div>
+        <div class="stat">
+          <div class="meta">Total Minutes</div>
+          <div id="statMinutes" class="val">0</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Add Activity</h3>
+        <div class="grid">
+          <div>
+            <label>Title</label>
+            <input id="actTitle" placeholder="FastAPI Practice" />
+          </div>
+          <div>
+            <label>Category</label>
+            <select id="actCategory">
+              <option value="Study">Study</option>
+              <option value="Work">Work</option>
+              <option value="Health">Health</option>
+              <option value="General">General</option>
+            </select>
+          </div>
+          <div>
+            <label>Duration (minutes)</label>
+            <input id="actDuration" type="number" min="1" value="30" />
+          </div>
+          <div>
+            <label>Notes (optional)</label>
+            <input id="actNotes" placeholder="Built CRUD endpoints" />
+          </div>
+        </div>
+        <button onclick="addActivity()">Add Activity</button>
+      </div>
+
+      <div class="card">
+        <h3>Your Activities</h3>
+        <div id="activityList"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API = "http://127.0.0.1:8000";
+    let token = localStorage.getItem("timewise_token") || "";
+
+    function showMsg(text, ok = true) {
+      const el = document.getElementById("msg");
+      el.textContent = text;
+      el.className = "msg " + (ok ? "ok" : "err");
+    }
+
+    function setAuthUI(loggedIn, email = "") {
+      document.getElementById("authSection").classList.toggle("hidden", loggedIn);
+      document.getElementById("appSection").classList.toggle("hidden", !loggedIn);
+      document.getElementById("userBar").classList.toggle("hidden", !loggedIn);
+      document.getElementById("userEmail").textContent = email;
+    }
+
+    async function register() {
+      const res = await fetch(`${API}/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: document.getElementById("regName").value,
+          email: document.getElementById("regEmail").value,
+          password: document.getElementById("regPassword").value,
+          occupation: document.getElementById("regOcc").value || null
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) return showMsg(data.detail || "Registration failed", false);
+      showMsg("Account created! Now login on the right.");
+    }
+
+    async function login() {
+      const form = new URLSearchParams();
+      form.append("username", document.getElementById("loginEmail").value);
+      form.append("password", document.getElementById("loginPassword").value);
+
+      const res = await fetch(`${API}/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: form
+      });
+      const data = await res.json();
+      if (!res.ok) return showMsg(data.detail || "Login failed", false);
+
+      token = data.access_token;
+      localStorage.setItem("timewise_token", token);
+      showMsg("Logged in!");
+      await loadApp();
+    }
+
+    function logout() {
+      token = "";
+      localStorage.removeItem("timewise_token");
+      setAuthUI(false);
+    }
+
+    async function loadApp() {
+      const meRes = await fetch(`${API}/auth/me`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!meRes.ok) return logout();
+      const me = await meRes.json();
+      setAuthUI(true, me.email);
+      await loadActivities();
+    }
+
+    async function loadActivities() {
+      const res = await fetch(`${API}/activities/`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const items = await res.json();
+      document.getElementById("statCount").textContent = items.length;
+      const totalMin = items.reduce((sum, a) => sum + a.duration_minutes, 0);
+      document.getElementById("statMinutes").textContent = totalMin;
+
+      const list = document.getElementById("activityList");
+      if (!items.length) {
+        list.innerHTML = '<div class="meta">No activities yet. Add one above!</div>';
+        return;
+      }
+      list.innerHTML = items.map(a => `
+        <div class="activity">
+          <div>
+            <strong>${a.title}</strong>
+            <div class="meta">${a.category} • ${a.duration_minutes} mins${a.notes ? " • " + a.notes : ""}</div>
+          </div>
+          <button class="danger" onclick="deleteActivity(${a.id})">Delete</button>
+        </div>
+      `).join("");
+    }
+
+    async function addActivity() {
+      const res = await fetch(`${API}/activities/`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          title: document.getElementById("actTitle").value,
+          category: document.getElementById("actCategory").value,
+          duration_minutes: Number(document.getElementById("actDuration").value),
+          notes: document.getElementById("actNotes").value || null
+        })
+      });
+      if (!res.ok) return showMsg("Could not add activity", false);
+      document.getElementById("actTitle").value = "";
+      document.getElementById("actNotes").value = "";
+      showMsg("Activity added!");
+      await loadActivities();
+    }
+
+    async function deleteActivity(id) {
+      const res = await fetch(`${API}/activities/${id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) return showMsg("Delete failed", false);
+      showMsg("Activity deleted.");
+      await loadActivities();
+    }
+
+    if (token) loadApp();
+  </script>
+</body>
+</html>
